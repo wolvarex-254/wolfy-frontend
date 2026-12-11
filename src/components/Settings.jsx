@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ADMIN_TOKEN_KEY, BACKEND_URL_KEY, apiFetch, getAdminToken, getBackendUrl } from '../lib/api.js'
 
-export default function Settings() {
+export default function Settings({ onLogout }) {
   const [backendUrl, setBackendUrl] = useState(getBackendUrl)
   const [adminToken, setAdminToken] = useState(getAdminToken)
   const [testResult, setTestResult] = useState(null) // { ok: bool, message: string }
@@ -42,8 +42,8 @@ export default function Settings() {
   return (
     <div className="content">
       <div className="panel settings-form">
-        <h2>Settings / Admin</h2>
-        <p>Wolfy is a static site — these settings are stored in your browser (localStorage) only.</p>
+        <h2>Settings</h2>
+        <p>Wolfy is a static site — these settings are stored in your browser (localStorage) only. The backend URL is also what the public link page uses.</p>
         <form onSubmit={handleSave} style={{ marginTop: 16 }}>
           <div className="field">
             <label htmlFor="backend-url">Backend URL</label>
@@ -75,6 +75,9 @@ export default function Settings() {
             <button className="btn secondary" type="button" onClick={handleTest} disabled={testing}>
               {testing ? 'Testing…' : 'Test connection'}
             </button>
+            {onLogout && (
+              <button className="btn danger" type="button" onClick={onLogout}>Log out</button>
+            )}
           </div>
           {saved && <p style={{ color: 'var(--green)', marginTop: 12 }}>Settings saved.</p>}
         </form>

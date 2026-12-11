@@ -63,7 +63,7 @@ export default function Dashboard() {
       <div className="content wide">
         <div className="empty panel">
           <strong>No backend configured</strong>
-          <p>Set your Heroku backend URL in <a href="#/settings">Settings</a> to see your bots and stats.</p>
+          <p>Set your Heroku backend URL in <a href="/admin/settings">Settings</a> to see your bots and stats.</p>
         </div>
       </div>
     )
@@ -83,7 +83,7 @@ export default function Dashboard() {
         <div className="notice error">
           <strong>Backend unreachable</strong>
           <p>{error}</p>
-          <p><a href="#/settings">Open Settings</a></p>
+          <p><a href="/admin/settings">Open Settings</a></p>
         </div>
       </div>
     )
@@ -109,7 +109,7 @@ export default function Dashboard() {
         {bots.length === 0 ? (
           <div className="empty">
             <strong>No bots linked yet</strong>
-            <p><a href="#/">Link your first number</a> to see it here.</p>
+            <p><a href="/">Link your first number</a> to see it here.</p>
           </div>
         ) : (
           <div className="table-wrap">

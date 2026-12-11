@@ -11,6 +11,8 @@ function normalizePhone(digits) {
   return '254' + d
 }
 
+// Public landing page: link a device only. No sidebar, no admin navigation,
+// no stats or settings anywhere on this page.
 export default function LinkBot() {
   const backendUrl = getBackendUrl()
   const [phone, setPhone] = useState('')
@@ -68,7 +70,7 @@ export default function LinkBot() {
     } catch (err) {
       setStatus('error')
       setError(isBackendUnreachable(err)
-        ? 'Could not reach the backend at ' + backendUrl + '. Check the backend URL in Settings and make sure the backend is running.'
+        ? 'Could not reach the Wolfy service. Please try again in a few minutes.'
         : (err.message || 'Something went wrong. Try again.'))
     }
   }
@@ -90,103 +92,101 @@ export default function LinkBot() {
     setError('')
   }
 
-  if (!backendUrl) {
-    return (
-      <div className="content">
-        <div className="hero panel">
-          <h1>Link your number to Wolfy</h1>
-          <p>Pair your WhatsApp number with the Wolfy minibot and manage it from here.</p>
-        </div>
-        <div className="notice" style={{ marginTop: 16 }}>
-          <strong>Backend not connected</strong>
-          <p>Paste your Heroku backend URL in <a href="#/settings">Settings</a> to link a bot.</p>
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div className="content">
-      <div className="hero panel">
-        <h1>Link your number to Wolfy</h1>
-        <p>Enter your WhatsApp number to get a pairing code. Link it in WhatsApp and your bot comes online here.</p>
-      </div>
-
-      {status === 'error' && error && (
-        <div className="notice error" style={{ marginTop: 16 }}>
-          <strong>Could not get a pairing code</strong>
-          <p>{error}</p>
+    <div className="landing">
+      <div className="landing-inner">
+        <div className="landing-brand">
+          <span className="landing-mark">WOLFY</span>
+          <span className="landing-sub">minibot</span>
         </div>
-      )}
 
-      {status === 'connected' ? (
-        <div className="panel" style={{ marginTop: 16 }}>
-          <h2><span className="dot green" /> Connected</h2>
-          <p style={{ marginTop: 8 }}>
-            <span className="mono">+{fullPhoneRef.current}</span> is now linked to Wolfy.
-            You can manage it from the <a href="#/dashboard">Dashboard</a>.
-          </p>
-          <div style={{ marginTop: 16 }}>
-            <button className="btn secondary" onClick={handleReset}>Link another number</button>
+        <div className="landing-head">
+          <h1>Link your number to Wolfy</h1>
+          <p>Enter your WhatsApp number to get a pairing code. Link it in WhatsApp and your minibot comes online.</p>
+        </div>
+
+        {!backendUrl && (
+          <div className="notice" style={{ marginTop: 20 }}>
+            <strong>Service being set up</strong>
+            <p>The Wolfy service is still being set up — linking is not available yet. Please check back shortly.</p>
           </div>
-        </div>
-      ) : status === 'code' ? (
-        <div className="panel" style={{ marginTop: 16 }}>
-          <h2>Your pairing code</h2>
-          <p>Enter this code in WhatsApp to link <span className="mono">+{fullPhoneRef.current}</span>.</p>
-          <div className="code-box">
-            <div className="code-label">PAIRING CODE</div>
-            <div className="code">{code}</div>
-            <div className="code-actions">
-              <button className="btn" onClick={handleCopy}>{copied ? 'Copied' : 'Copy code'}</button>
-              <button className="btn secondary" onClick={handleReset}>Use a different number</button>
+        )}
+
+        {backendUrl && status === 'error' && error && (
+          <div className="notice error" style={{ marginTop: 20 }}>
+            <strong>Could not get a pairing code</strong>
+            <p>{error}</p>
+          </div>
+        )}
+
+        {backendUrl && status === 'connected' ? (
+          <div className="panel" style={{ marginTop: 20 }}>
+            <h2><span className="dot green" /> Connected</h2>
+            <p style={{ marginTop: 8 }}>
+              <span className="mono">+{fullPhoneRef.current}</span> is now linked to Wolfy.
+            </p>
+            <div style={{ marginTop: 16 }}>
+              <button className="btn secondary" onClick={handleReset}>Link another number</button>
             </div>
           </div>
-          <p style={{ color: 'var(--muted)' }}>
-            <span className="dot amber" /> Waiting for connection… this page checks the status every 5 seconds.
-          </p>
-          <ol className="steps">
-            <li><strong>1.</strong> Open WhatsApp → Linked devices → Link a device</li>
-            <li><strong>2.</strong> Enter this code when WhatsApp asks for it</li>
-            <li><strong>3.</strong> Wait for “Connected” — your bot will appear on the Dashboard</li>
-          </ol>
-        </div>
-      ) : (
-        <div className="panel" style={{ marginTop: 16 }}>
-          <form onSubmit={handleSubmit} noValidate>
-            <div className="field">
-              <label htmlFor="phone">WhatsApp number</label>
-              <div className="phone-row">
-                <input className="input cc" value="+254" disabled aria-label="Country code" />
-                <input
-                  id="phone"
-                  className={'input num' + (phoneError ? ' error' : '')}
-                  type="tel"
-                  inputMode="numeric"
-                  autoComplete="tel-national"
-                  placeholder="712345678"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  disabled={status === 'loading'}
-                />
+        ) : backendUrl && status === 'code' ? (
+          <div className="panel" style={{ marginTop: 20 }}>
+            <h2>Your pairing code</h2>
+            <p>Enter this code in WhatsApp to link <span className="mono">+{fullPhoneRef.current}</span>.</p>
+            <div className="code-box">
+              <div className="code-label">PAIRING CODE</div>
+              <div className="code">{code}</div>
+              <div className="code-actions">
+                <button className="btn" onClick={handleCopy}>{copied ? 'Copied' : 'Copy code'}</button>
+                <button className="btn secondary" onClick={handleReset}>Use a different number</button>
               </div>
-              {phoneError ? (
-                <div className="field-error">{phoneError}</div>
-              ) : (
-                <div className="hint">Kenyan number, without the leading 0. Example: 712345678.</div>
-              )}
             </div>
-            <button className="btn block" type="submit" disabled={status === 'loading'}>
-              {status === 'loading' ? 'Getting code…' : 'Get pairing code'}
-            </button>
-          </form>
-          <ol className="steps">
-            <li><strong>1.</strong> Open WhatsApp → Linked devices → Link a device</li>
-            <li><strong>2.</strong> Enter the code shown here</li>
-            <li><strong>3.</strong> Wait for “Connected”</li>
-          </ol>
-        </div>
-      )}
+            <p style={{ color: 'var(--muted)' }}>
+              <span className="dot amber" /> Waiting for connection… this page checks the status every 5 seconds.
+            </p>
+            <ol className="steps">
+              <li><strong>1.</strong> Open WhatsApp → Linked devices → Link a device</li>
+              <li><strong>2.</strong> Enter this code when WhatsApp asks for it</li>
+              <li><strong>3.</strong> Wait for “Connected”</li>
+            </ol>
+          </div>
+        ) : backendUrl ? (
+          <div className="panel" style={{ marginTop: 20 }}>
+            <form onSubmit={handleSubmit} noValidate>
+              <div className="field">
+                <label htmlFor="phone">WhatsApp number</label>
+                <div className="phone-row">
+                  <input className="input cc" value="+254" disabled aria-label="Country code" />
+                  <input
+                    id="phone"
+                    className={'input num' + (phoneError ? ' error' : '')}
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    placeholder="712345678"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    disabled={status === 'loading'}
+                  />
+                </div>
+                {phoneError ? (
+                  <div className="field-error">{phoneError}</div>
+                ) : (
+                  <div className="hint">Kenyan number, without the leading 0. Example: 712345678.</div>
+                )}
+              </div>
+              <button className="btn block" type="submit" disabled={status === 'loading'}>
+                {status === 'loading' ? 'Getting code…' : 'Get pairing code'}
+              </button>
+            </form>
+            <ol className="steps">
+              <li><strong>1.</strong> Open WhatsApp → Linked devices → Link a device</li>
+              <li><strong>2.</strong> Enter the code shown here</li>
+              <li><strong>3.</strong> Wait for “Connected”</li>
+            </ol>
+          </div>
+        ) : null}
+      </div>
     </div>
   )
 }

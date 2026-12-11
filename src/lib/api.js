@@ -5,6 +5,9 @@
 //   minibot_admin_token  — admin token, sent as Bearer on admin calls when set.
 export const BACKEND_URL_KEY = 'minibot_backend_url'
 export const ADMIN_TOKEN_KEY = 'minibot_admin_token'
+// Set in sessionStorage after a successful admin login (verified against
+// the backend). Survives a refresh in the same tab; Logout clears it.
+export const ADMIN_AUTH_KEY = 'minibot_admin_authed'
 
 export function getBackendUrl() {
   return (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '')
@@ -49,6 +52,13 @@ export async function apiFetch(path, { method = 'GET', body, withAuth = false } 
   } catch {
     return text
   }
+}
+
+// Verify the saved admin token against the backend. The backend answers
+// GET /api/admin/verify (admin-guarded) with 200 only for a valid token,
+// 403 for a wrong token, 404 if the backend predates the endpoint.
+export async function verifyAdmin() {
+  return apiFetch('/api/admin/verify', { withAuth: true })
 }
 
 export function isBackendUnreachable(err) {

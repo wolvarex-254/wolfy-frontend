@@ -16,7 +16,8 @@ Requires Node 18+.
 
 ## Configure
 
-Open the site, go to **Settings**, and paste your Heroku backend URL, e.g.
+Open the site, go to **/admin**, and log in with your backend URL and
+admin token, e.g.
 
 ```
 https://wolfy-backend-xxxx.herokuapp.com
@@ -39,20 +40,25 @@ rsync -av --delete dist/ user@<vps>:/var/www/minibot/
 ```
 
 Serve `/var/www/minibot` as a static root (nginx `root /var/www/minibot;`
-with `try_files $uri $uri/ /index.html;` — the app is hash-routed, so any
-path works once index.html loads).
+with `try_files $uri $uri/ /index.html;` — the app uses path routing, so
+any path works once index.html loads).
 
 Do not deploy from this repo without checking the build first.
 
 ## Pages
 
-- `#/` Link Bot — get an 8-char pairing code for a WhatsApp number, poll
-  `GET /api/bots/:phone/status` every 5s until connected.
-- `#/dashboard` — stats from `GET /api/stats` and bots from `GET /api/bots`,
-  auto-refresh every 15s. Disconnect calls `POST /api/bots/:phone/disconnect`.
-- `#/commands` — command registry, fetched from `GET /api/commands` when a
+- `/` Link device — public landing page, nothing else: enter a number, get
+  an 8-char pairing code, poll `GET /api/bots/:phone/status` every 5s until
+  connected. If no backend URL is saved, it says the service is being set
+  up — the URL is set in /admin, never here.
+- `/admin` Admin login, then Dashboard — stats from `GET /api/stats` and
+  bots from `GET /api/bots`, auto-refresh every 15s. Disconnect calls
+  `POST /api/bots/:phone/disconnect`. Login verifies the admin token
+  against `GET /api/admin/verify` (admin-guarded); the session flag is
+  kept in sessionStorage, Log out clears it.
+- `/admin/commands` — command registry, fetched from `GET /api/commands` when a
   backend is configured, otherwise the bundled copy in `src/data/commands.js`.
-- `#/settings` — backend URL + admin token, with a Test connection button
+- `/admin/settings` — backend URL + admin token, with a Test connection button
   (`GET /health`).
 
 ## Backend contract (expected)
