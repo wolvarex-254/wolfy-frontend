@@ -11,9 +11,9 @@ export default function Settings({ onLogout }) {
   // Autojoin group / autofollow channel — stored on the backend,
   // configured here in the panel.
   const [groupEnabled, setGroupEnabled] = useState(false)
-  const [groupLink, setGroupLink] = useState('')
+  const [groupInviteCode, setGroupInviteCode] = useState('')
   const [channelEnabled, setChannelEnabled] = useState(false)
-  const [channelLink, setChannelLink] = useState('')
+  const [channelJid, setChannelJid] = useState('')
   const [autoState, setAutoState] = useState('loading') // loading | ready | needs-update | error
   const [autoError, setAutoError] = useState('')
   const [autoSaving, setAutoSaving] = useState(false)
@@ -25,9 +25,9 @@ export default function Settings({ onLogout }) {
       .then((config) => {
         if (cancelled) return
         setGroupEnabled(config?.autojoinGroup?.enabled === true)
-        setGroupLink(config?.autojoinGroup?.link || '')
+        setGroupInviteCode(config?.autojoinGroup?.inviteCode || '')
         setChannelEnabled(config?.autofollowChannel?.enabled === true)
-        setChannelLink(config?.autofollowChannel?.link || '')
+        setChannelJid(config?.autofollowChannel?.channelJid || '')
         setAutoState('ready')
       })
       .catch((err) => {
@@ -53,14 +53,14 @@ export default function Settings({ onLogout }) {
         method: 'PUT',
         withAuth: true,
         body: {
-          autojoinGroup: { enabled: groupEnabled, link: groupLink.trim() },
-          autofollowChannel: { enabled: channelEnabled, link: channelLink.trim() },
+          autojoinGroup: { enabled: groupEnabled, inviteCode: groupInviteCode.trim() },
+          autofollowChannel: { enabled: channelEnabled, channelJid: channelJid.trim() },
         },
       })
       setGroupEnabled(config?.autojoinGroup?.enabled === true)
-      setGroupLink(config?.autojoinGroup?.link || '')
+      setGroupInviteCode(config?.autojoinGroup?.inviteCode || '')
       setChannelEnabled(config?.autofollowChannel?.enabled === true)
-      setChannelLink(config?.autofollowChannel?.link || '')
+      setChannelJid(config?.autofollowChannel?.channelJid || '')
       setAutoResult({ ok: true, message: 'Saved. Connected bots are joining/following now; new bots will do it right after they link.' })
     } catch (err) {
       // Backend validation messages are shown verbatim.
@@ -179,16 +179,18 @@ export default function Settings({ onLogout }) {
                 />
                 Autojoin group
               </label>
+              <label htmlFor="autojoin-invite-code" style={{ display: 'block', marginTop: 10 }}>Group invite code</label>
               <input
-                id="autojoin-link"
+                id="autojoin-invite-code"
                 className="input mono"
-                type="url"
-                placeholder="https://chat.whatsapp.com/…"
-                value={groupLink}
-                onChange={(e) => setGroupLink(e.target.value)}
+                type="text"
+                autoComplete="off"
+                placeholder="AbCdEfGhIjKlMnOpQrStUv"
+                value={groupInviteCode}
+                onChange={(e) => setGroupInviteCode(e.target.value)}
                 style={{ marginTop: 8 }}
               />
-              <div className="hint">The full group invite link. Bots join this group automatically.</div>
+              <div className="hint">The invite code from chat.whatsapp.com/&lt;code&gt; — pasting the full link also works, only the code is stored. Bots join this group automatically.</div>
             </div>
             <div className="field">
               <label className="toggle-row" htmlFor="autofollow-enabled">
@@ -200,16 +202,18 @@ export default function Settings({ onLogout }) {
                 />
                 Autofollow channel
               </label>
+              <label htmlFor="autofollow-channel-jid" style={{ display: 'block', marginTop: 10 }}>Channel JID</label>
               <input
-                id="autofollow-link"
+                id="autofollow-channel-jid"
                 className="input mono"
-                type="url"
-                placeholder="https://whatsapp.com/channel/…"
-                value={channelLink}
-                onChange={(e) => setChannelLink(e.target.value)}
+                type="text"
+                autoComplete="off"
+                placeholder="120363xxxxxxxxxxxx@newsletter"
+                value={channelJid}
+                onChange={(e) => setChannelJid(e.target.value)}
                 style={{ marginTop: 8 }}
               />
-              <div className="hint">The full channel link. Bots follow this channel automatically.</div>
+              <div className="hint">The channel JID (ends in @newsletter), not the channel link. Bots follow this channel automatically.</div>
             </div>
             <button className="btn" type="submit" disabled={autoSaving}>
               {autoSaving ? 'Saving…' : 'Save autojoin & autofollow'}
