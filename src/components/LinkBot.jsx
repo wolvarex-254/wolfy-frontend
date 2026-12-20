@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { apiFetch, getBackendUrl, isBackendUnreachable } from '../lib/api.js'
+import {
+  PAIR_BACKEND_KEY,
+  apiFetch,
+  apiFetchFirst,
+  getBackendPool,
+  isBackendUnreachable,
+  pairWithFailover,
+} from '../lib/api.js'
 
 const STATUS_POLL_MS = 5000
 // Unlock token from the follow-on-GitHub gate. sessionStorage so a
@@ -58,7 +65,7 @@ function clearStoredUnlock() {
 // gate is on, step 1 is GitHub (follow @target to unlock free access)
 // and step 2 is the phone/pairing flow.
 export default function LinkBot() {
-  const backendUrl = getBackendUrl()
+  const hasBackend = getBackendPool().length > 0
   const [phone, setPhone] = useState('')
   const [phoneError, setPhoneError] = useState('')
   const [code, setCode] = useState('')
@@ -82,10 +89,11 @@ export default function LinkBot() {
   useEffect(() => stopPolling, [])
 
   useEffect(() => {
-    if (!backendUrl) return
+    if (!hasBackend) return
     let cancelled = false
-    apiFetch('/api/unlock/status')
-      .then((data) => {
+    // First reachable backend in the pool answers gate state.
+    apiFetchFirst('/api/unlock/status')
+      .then(({ data }) => {
         if (!cancelled) {
           setGate({
             gateEnabled: data?.gateEnabled === true,
@@ -101,7 +109,7 @@ export default function LinkBot() {
         if (!cancelled) setGate({ gateEnabled: false, target: 'wolvarex-254', followUrl: 'https://github.com/wolvarex-254' })
       })
     return () => { cancelled = true }
-  }, [backendUrl])
+  }, [hasBackend])
 
   const gateOn = gate?.gateEnabled === true
   const showGithubStep = gateOn && !unlock && status !== 'code' && status !== 'connected'
@@ -117,7 +125,9 @@ export default function LinkBot() {
     }
     setGhState('checking')
     try {
-      const data = await apiFetch('/api/unlock/check', { method: 'POST', body: { username } })
+      // Unlock tokens verify on every pool backend (shared secret),
+      // so any reachable server can issue one.
+      const { data } = await apiFetchFirst('/api/unlock/check', { method: 'POST', body: { username } })
       if (data?.unlocked && data?.unlockToken) {
         storeUnlock(data.unlockToken, data.username || username, data.expiresAt)
         setUnlock({ token: data.unlockToken, username: data.username || username })
@@ -138,11 +148,12 @@ export default function LinkBot() {
     }
   }
 
-  const startPolling = (fullPhone) => {
+  const startPolling = (fullPhone, base) => {
     stopPolling()
     pollRef.current = setInterval(async () => {
       try {
-        const data = await apiFetch('/api/bots/' + encodeURIComponent(fullPhone) + '/status')
+        // Poll the backend that issued the code — it holds the bot.
+        const data = await apiFetch('/api/bots/' + encodeURIComponent(fullPhone) + '/status', { base })
         const s = String(data?.status || data?.state || '').toLowerCase()
         if (s === 'connected' || s === 'online' || data?.connected === true) {
           stopPolling()
@@ -172,7 +183,9 @@ export default function LinkBot() {
     try {
       const body = { phone: fullPhone }
       if (unlock?.token) body.unlockToken = unlock.token
-      const data = await apiFetch('/api/pair', { method: 'POST', body })
+      // Automatic failover: first backend with room pairs the bot.
+      const { data, base } = await pairWithFailover(fullPhone, body)
+      try { sessionStorage.setItem(PAIR_BACKEND_KEY, base) } catch { /* ignore */ }
       if (data?.status === 'connected') {
         setStatus('connected')
         return
@@ -181,7 +194,7 @@ export default function LinkBot() {
       if (!pairingCode) throw new Error('Backend did not return a pairing code.')
       setCode(String(pairingCode))
       setStatus('code')
-      startPolling(fullPhone)
+      startPolling(fullPhone, base)
     } catch (err) {
       if (err.code === 'FOLLOW_REQUIRED') {
         // Unlock token expired/invalid, or gate turned on since page
@@ -237,21 +250,21 @@ export default function LinkBot() {
           <p>Enter your WhatsApp number to get a pairing code. Link it in WhatsApp and your minibot comes online.</p>
         </div>
 
-        {!backendUrl && (
+        {!hasBackend && (
           <div className="notice" style={{ marginTop: 20 }}>
             <strong>Service being set up</strong>
             <p>The Wolfy service is still being set up — linking is not available yet. Please check back shortly.</p>
           </div>
         )}
 
-        {backendUrl && status === 'error' && error && (
+        {hasBackend && status === 'error' && error && (
           <div className="notice error" style={{ marginTop: 20 }}>
             <strong>Could not get a pairing code</strong>
             <p>{error}</p>
           </div>
         )}
 
-        {backendUrl && status === 'connected' ? (
+        {hasBackend && status === 'connected' ? (
           <div className="panel" style={{ marginTop: 20 }}>
             <h2><span className="dot green" /> Connected</h2>
             <p style={{ marginTop: 8 }}>
@@ -261,7 +274,7 @@ export default function LinkBot() {
               <button className="btn secondary" onClick={handleReset}>Link another number</button>
             </div>
           </div>
-        ) : backendUrl && status === 'code' ? (
+        ) : hasBackend && status === 'code' ? (
           <div className="panel" style={{ marginTop: 20 }}>
             <h2>Your pairing code</h2>
             <p>Enter this code in WhatsApp to link <span className="mono">+{fullPhoneRef.current}</span>.</p>
@@ -282,11 +295,11 @@ export default function LinkBot() {
               <li><strong>3.</strong> Wait for “Connected”</li>
             </ol>
           </div>
-        ) : backendUrl && gate === null ? (
+        ) : hasBackend && gate === null ? (
           <div className="panel" style={{ marginTop: 20 }}>
             <p style={{ color: 'var(--muted)' }}>Loading…</p>
           </div>
-        ) : backendUrl && showGithubStep ? (
+        ) : hasBackend && showGithubStep ? (
           <div className="panel" style={{ marginTop: 20 }}>
             <div className="step-indicator">Step 1 of 2 — GitHub</div>
             <h2>Follow @{target} to unlock free access</h2>
@@ -340,7 +353,7 @@ export default function LinkBot() {
               )}
             </form>
           </div>
-        ) : backendUrl ? (
+        ) : hasBackend ? (
           <div className="panel" style={{ marginTop: 20 }}>
             {gateOn && (
               <>

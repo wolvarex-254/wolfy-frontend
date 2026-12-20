@@ -2,10 +2,10 @@ import { useState } from 'react'
 import {
   ADMIN_AUTH_KEY,
   ADMIN_TOKEN_KEY,
-  BACKEND_URL_KEY,
   apiFetch,
   getAdminToken,
   getBackendUrl,
+  setBackendOverride,
   verifyAdmin
 } from '../lib/api.js'
 
@@ -20,7 +20,9 @@ export default function AdminLogin({ onSuccess }) {
   const [testOk, setTestOk] = useState(false)
 
   const saveSettings = () => {
-    localStorage.setItem(BACKEND_URL_KEY, backendUrl.trim().replace(/\/+$/, ''))
+    // Pool's Server 1 (the prefilled value) keeps the full pool;
+    // a different URL pins the site to that single backend.
+    setBackendOverride(backendUrl)
     localStorage.setItem(ADMIN_TOKEN_KEY, adminToken.trim())
   }
 
@@ -35,8 +37,7 @@ export default function AdminLogin({ onSuccess }) {
     setMessage('')
     setTestOk(false)
     try {
-      localStorage.setItem(BACKEND_URL_KEY, url)
-      const data = await apiFetch('/health')
+      const data = await apiFetch('/health', { base: url })
       const s = data?.status || data?.ok || 'ok'
       setStatus('idle')
       setTestOk(true)
@@ -105,7 +106,7 @@ export default function AdminLogin({ onSuccess }) {
                 onChange={(e) => setBackendUrl(e.target.value)}
                 disabled={status === 'logging-in' || status === 'testing'}
               />
-              <div className="hint">The Heroku app URL of your Wolfy backend, without a trailing slash.</div>
+              <div className="hint">Server 1 of the backend pool. Leave as-is to manage all servers; enter a different URL to pin to one backend.</div>
             </div>
             <div className="field">
               <label htmlFor="admin-token-login">Admin token</label>

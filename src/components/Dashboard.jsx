@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { apiFetch, getBackendUrl, isBackendUnreachable } from '../lib/api.js'
+import { apiFetch, fetchPoolStats, getBackendPool } from '../lib/api.js'
+import { aggregateStats, mergeBots } from '../lib/pool.js'
 
 const REFRESH_MS = 15000
 
@@ -12,32 +13,33 @@ function Stat({ label, value }) {
   )
 }
 
+// Aggregates across the backend pool: stats summed, bots merged with
+// a Server column, disconnect routed to the owning backend.
 export default function Dashboard() {
-  const backendUrl = getBackendUrl()
+  const pool = getBackendPool()
   const [stats, setStats] = useState(null)
   const [bots, setBots] = useState([])
+  const [downServers, setDownServers] = useState([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const [disconnecting, setDisconnecting] = useState('')
 
   const load = useCallback(async () => {
-    if (!backendUrl) { setLoading(false); return }
-    try {
-      const [s, b] = await Promise.all([
-        apiFetch('/api/stats').catch(() => null),
-        apiFetch('/api/bots').catch(() => null)
-      ])
-      setStats(s)
-      setBots(Array.isArray(b) ? b : (b?.bots || []))
-      setError('')
-    } catch (err) {
-      setError(isBackendUnreachable(err)
-        ? 'Could not reach the backend at ' + backendUrl + '. Check the backend URL in Settings.'
-        : (err.message || 'Could not load the dashboard.'))
-    } finally {
-      setLoading(false)
-    }
-  }, [backendUrl])
+    if (pool.length === 0) { setLoading(false); return }
+    const entries = await fetchPoolStats()
+    const perBackend = await Promise.all(entries.map(async (entry) => {
+      if (!entry.stats) return { url: entry.url, bots: [] }
+      const b = await apiFetch('/api/bots', { base: entry.url }).catch(() => null)
+      return { url: entry.url, bots: Array.isArray(b) ? b : (b?.bots || []) }
+    }))
+    setStats(aggregateStats(entries.filter((e) => e.stats).map((e) => e.stats)))
+    setBots(mergeBots(perBackend))
+    setDownServers(entries
+      .map((e, i) => (e.stats ? null : i + 1))
+      .filter((n) => n !== null))
+    setLoading(false)
+    // pool is derived from build config + localStorage; stable per load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pool.join(',')])
 
   useEffect(() => {
     load()
@@ -45,11 +47,16 @@ export default function Dashboard() {
     return () => clearInterval(t)
   }, [load])
 
-  const handleDisconnect = async (phone) => {
-    if (!window.confirm('Disconnect bot +' + phone + '? The number will be unlinked from Wolfy.')) return
-    setDisconnecting(phone)
+  const handleDisconnect = async (bot) => {
+    const phone = bot.phone || bot.number || ''
+    if (!window.confirm('Disconnect bot +' + phone + ' (Server ' + bot.server + ')? The number will be unlinked from Wolfy.')) return
+    setDisconnecting(bot.backendUrl + ':' + phone)
     try {
-      await apiFetch('/api/bots/' + encodeURIComponent(phone) + '/disconnect', { method: 'POST', withAuth: true })
+      await apiFetch('/api/bots/' + encodeURIComponent(phone) + '/disconnect', {
+        method: 'POST',
+        withAuth: true,
+        base: bot.backendUrl,
+      })
       await load()
     } catch (err) {
       window.alert('Disconnect failed: ' + (err.message || 'unknown error'))
@@ -58,7 +65,7 @@ export default function Dashboard() {
     }
   }
 
-  if (!backendUrl) {
+  if (pool.length === 0) {
     return (
       <div className="content wide">
         <div className="empty panel">
@@ -77,31 +84,27 @@ export default function Dashboard() {
     )
   }
 
-  if (error) {
-    return (
-      <div className="content wide">
-        <div className="notice error">
-          <strong>Backend unreachable</strong>
-          <p>{error}</p>
-          <p><a href="/admin/settings">Open Settings</a></p>
-        </div>
-      </div>
-    )
-  }
-
   const s = stats || {}
-  const totalBots = s.totalBots ?? s.total_bots ?? bots.length
-  const connectedBots = s.connectedBots ?? s.connected_bots ?? bots.filter((b) => String(b.status).toLowerCase() === 'connected').length
+  const allDown = downServers.length === pool.length
 
   return (
     <div className="content wide">
+      {downServers.length > 0 && (
+        <div className="notice error" style={{ marginBottom: 16 }}>
+          <strong>{allDown ? 'Backends unreachable' : 'Some servers unreachable'}</strong>
+          <p>
+            {downServers.map((n) => 'Server ' + n).join(', ')} did not answer.
+            {allDown ? ' Check the backend URLs in Settings.' : ' Showing the reachable servers only.'}
+          </p>
+        </div>
+      )}
       <div className="stats-grid">
-        <Stat label="Total bots" value={totalBots} />
-        <Stat label="Connected bots" value={connectedBots} />
-        <Stat label="Total users" value={s.totalUsers ?? s.total_users ?? '—'} />
-        <Stat label="Total groups" value={s.totalGroups ?? s.total_groups ?? '—'} />
-        <Stat label="Messages today" value={s.messagesToday ?? s.messages_today ?? '—'} />
-        <Stat label="Uptime" value={s.uptime ?? '—'} />
+        <Stat label="Total bots" value={s.maxBots ? s.totalBots + ' / ' + s.maxBots : s.totalBots} />
+        <Stat label="Connected bots" value={s.connectedBots} />
+        <Stat label="Total users" value={s.totalUsers} />
+        <Stat label="Total groups" value={s.totalGroups} />
+        <Stat label="Messages today" value={s.messagesToday} />
+        <Stat label="Servers" value={pool.length} />
       </div>
 
       <div className="panel">
@@ -118,6 +121,7 @@ export default function Dashboard() {
                 <tr>
                   <th>Phone</th>
                   <th>Bot name</th>
+                  <th>Server</th>
                   <th>Status</th>
                   <th>Mode</th>
                   <th>Prefix</th>
@@ -129,10 +133,12 @@ export default function Dashboard() {
                 {bots.map((bot) => {
                   const phone = bot.phone || bot.number || ''
                   const connected = String(bot.status).toLowerCase() === 'connected'
+                  const rowKey = bot.backendUrl + ':' + phone
                   return (
-                    <tr key={phone || bot.id}>
+                    <tr key={rowKey}>
                       <td className="mono">+{phone}</td>
                       <td>{bot.name || bot.botName || '—'}</td>
+                      <td>Server {bot.server}</td>
                       <td>
                         <span className={'badge ' + (connected ? 'connected' : 'disconnected')}>
                           <span className={'dot ' + (connected ? 'green' : 'red')} />
@@ -145,10 +151,10 @@ export default function Dashboard() {
                       <td>
                         <button
                           className="btn danger small"
-                          disabled={disconnecting === phone}
-                          onClick={() => handleDisconnect(phone)}
+                          disabled={disconnecting === rowKey}
+                          onClick={() => handleDisconnect(bot)}
                         >
-                          {disconnecting === phone ? 'Disconnecting…' : 'Disconnect'}
+                          {disconnecting === rowKey ? 'Disconnecting…' : 'Disconnect'}
                         </button>
                       </td>
                     </tr>

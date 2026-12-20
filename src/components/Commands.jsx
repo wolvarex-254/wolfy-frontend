@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { apiFetch, getBackendUrl } from '../lib/api.js'
+import { apiFetchFirst, getBackendPool } from '../lib/api.js'
 import { COMMANDS, COMMAND_CATEGORIES } from '../data/commands.js'
 
 export default function Commands() {
@@ -8,11 +8,10 @@ export default function Commands() {
   const [query, setQuery] = useState('')
 
   useEffect(() => {
-    const backendUrl = getBackendUrl()
-    if (!backendUrl) return
+    if (getBackendPool().length === 0) return
     let cancelled = false
-    apiFetch('/api/commands')
-      .then((data) => {
+    apiFetchFirst('/api/commands')
+      .then(({ data }) => {
         if (cancelled) return
         const list = Array.isArray(data) ? data : data?.commands
         if (Array.isArray(list) && list.length > 0) {

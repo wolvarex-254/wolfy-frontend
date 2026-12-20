@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react'
-import { ADMIN_TOKEN_KEY, BACKEND_URL_KEY, apiFetch, getAdminToken, getBackendUrl } from '../lib/api.js'
+import {
+  ADMIN_TOKEN_KEY,
+  apiFetch,
+  apiFetchFirst,
+  getAdminToken,
+  getBackendPool,
+  getBackendUrl,
+  setBackendOverride,
+} from '../lib/api.js'
 
 export default function Settings({ onLogout }) {
   const [backendUrl, setBackendUrl] = useState(getBackendUrl)
@@ -21,8 +29,9 @@ export default function Settings({ onLogout }) {
 
   useEffect(() => {
     let cancelled = false
-    apiFetch('/api/admin/config', { withAuth: true })
-      .then((config) => {
+    // Load from the first reachable backend; Save writes to all.
+    apiFetchFirst('/api/admin/config', { withAuth: true })
+      .then(({ data: config }) => {
         if (cancelled) return
         setGroupEnabled(config?.autojoinGroup?.enabled === true)
         setGroupInviteCode(config?.autojoinGroup?.inviteCode || '')
@@ -48,31 +57,53 @@ export default function Settings({ onLogout }) {
     e.preventDefault()
     setAutoSaving(true)
     setAutoResult(null)
-    try {
-      const config = await apiFetch('/api/admin/config', {
-        method: 'PUT',
-        withAuth: true,
-        body: {
-          autojoinGroup: { enabled: groupEnabled, inviteCode: groupInviteCode.trim() },
-          autofollowChannel: { enabled: channelEnabled, channelJid: channelJid.trim() },
-        },
-      })
+    const body = {
+      autojoinGroup: { enabled: groupEnabled, inviteCode: groupInviteCode.trim() },
+      autofollowChannel: { enabled: channelEnabled, channelJid: channelJid.trim() },
+    }
+    // Same config to every backend in the pool, so bots join/follow
+    // the same group/channel whichever server they land on.
+    const pool = getBackendPool()
+    const results = await Promise.all(pool.map(async (base, i) => {
+      try {
+        const config = await apiFetch('/api/admin/config', { method: 'PUT', withAuth: true, body, base })
+        return { server: i + 1, ok: true, config }
+      } catch (err) {
+        return { server: i + 1, ok: false, message: err.message || 'unknown error' }
+      }
+    }))
+    const saved = results.find((r) => r.ok)
+    if (saved) {
+      const config = saved.config
       setGroupEnabled(config?.autojoinGroup?.enabled === true)
       setGroupInviteCode(config?.autojoinGroup?.inviteCode || '')
       setChannelEnabled(config?.autofollowChannel?.enabled === true)
       setChannelJid(config?.autofollowChannel?.channelJid || '')
-      setAutoResult({ ok: true, message: 'Saved. Connected bots are joining/following now; new bots will do it right after they link.' })
-    } catch (err) {
-      // Backend validation messages are shown verbatim.
-      setAutoResult({ ok: false, message: err.message || 'Could not save. Check the backend is running.' })
-    } finally {
-      setAutoSaving(false)
     }
+    const failed = results.filter((r) => !r.ok)
+    if (failed.length === 0) {
+      setAutoResult({
+        ok: true,
+        message: 'Saved to all ' + pool.length + ' server' + (pool.length === 1 ? '' : 's') +
+          '. Connected bots are joining/following now; new bots will do it right after they link.',
+      })
+    } else if (saved) {
+      setAutoResult({
+        ok: false,
+        message: 'Saved to ' + results.filter((r) => r.ok).map((r) => 'Server ' + r.server).join(', ') +
+          ' but failed on ' + failed.map((r) => 'Server ' + r.server + ' (' + r.message + ')').join(', ') +
+          '. Fix that server and save again.',
+      })
+    } else {
+      // Backend validation messages are shown verbatim.
+      setAutoResult({ ok: false, message: failed[0]?.message || 'Could not save. Check the backends are running.' })
+    }
+    setAutoSaving(false)
   }
 
   const handleSave = (e) => {
     e.preventDefault()
-    localStorage.setItem(BACKEND_URL_KEY, backendUrl.trim().replace(/\/+$/, ''))
+    setBackendOverride(backendUrl)
     localStorage.setItem(ADMIN_TOKEN_KEY, adminToken.trim())
     setSaved(true)
     setTestResult(null)
@@ -88,10 +119,7 @@ export default function Settings({ onLogout }) {
     setTesting(true)
     setTestResult(null)
     try {
-      // Save first so apiFetch can use the typed URL, then restore nothing —
-      // the typed value is what the user is testing.
-      localStorage.setItem(BACKEND_URL_KEY, url)
-      const data = await apiFetch('/health')
+      const data = await apiFetch('/health', { base: url })
       const status = data?.status || data?.ok || 'ok'
       setTestResult({ ok: true, message: 'Connection OK — backend answered /health (' + status + ').' })
     } catch (err) {
@@ -105,7 +133,7 @@ export default function Settings({ onLogout }) {
     <div className="content">
       <div className="panel settings-form">
         <h2>Settings</h2>
-        <p>Wolfy is a static site — these settings are stored in your browser (localStorage) only. The backend URL is also what the public link page uses.</p>
+        <p>Wolfy runs on a pool of backends baked into the site — new bots pair on the first server with room, and this panel aggregates all of them. The field below is a single-backend override for testing; leave it as Server 1 to use the full pool.</p>
         <form onSubmit={handleSave} style={{ marginTop: 16 }}>
           <div className="field">
             <label htmlFor="backend-url">Backend URL</label>
@@ -117,7 +145,7 @@ export default function Settings({ onLogout }) {
               value={backendUrl}
               onChange={(e) => setBackendUrl(e.target.value)}
             />
-            <div className="hint">The Heroku app URL of your Wolfy backend, without a trailing slash.</div>
+            <div className="hint">Server 1 of the pool. Saving this value uses the full pool; saving a different URL pins the site to that single backend.</div>
           </div>
           <div className="field">
             <label htmlFor="admin-token">Admin token</label>
@@ -153,7 +181,7 @@ export default function Settings({ onLogout }) {
 
       <div className="panel settings-form">
         <h2>Autojoin &amp; Autofollow</h2>
-        <p>Every linked bot automatically joins this group and follows this channel right after it connects. Saving also applies to bots that are already connected.</p>
+        <p>Every linked bot automatically joins this group and follows this channel right after it connects, whichever server it is on. Saving applies to all servers and to bots that are already connected.</p>
         {autoState === 'loading' && <p style={{ marginTop: 16 }}>Loading current config…</p>}
         {autoState === 'needs-update' && (
           <div className="notice error" style={{ marginTop: 16 }}>
@@ -219,7 +247,7 @@ export default function Settings({ onLogout }) {
               {autoSaving ? 'Saving…' : 'Save autojoin & autofollow'}
             </button>
             <div className="hint" style={{ marginTop: 10 }}>
-              This config is stored on the backend. On Heroku it resets when the dyno restarts — re-save it here after a restart.
+              Stored on each backend (Postgres when configured, so it survives dyno restarts).
             </div>
             {autoResult && (
               <div className={'notice ' + (autoResult.ok ? 'ok' : 'error')} style={{ marginTop: 16 }}>
