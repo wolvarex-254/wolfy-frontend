@@ -1,7 +1,9 @@
 // Backend access helpers.
-// Backend URL and admin token live in localStorage so the static site
-// needs no server-side config. Keys:
-//   minibot_backend_url  — Heroku backend URL, e.g. https://wolfy-backend-xxxx.herokuapp.com
+// The production backend URL is baked in at build time via VITE_BACKEND_URL
+// so public landing visitors can link without any setup. A URL saved in
+// localStorage (via /admin login or Settings) overrides the baked-in one,
+// which keeps it possible to point the site at a test backend. Keys:
+//   minibot_backend_url  — override backend URL, e.g. https://wolfy-backend-xxxx.herokuapp.com
 //   minibot_admin_token  — admin token, sent as Bearer on admin calls when set.
 export const BACKEND_URL_KEY = 'minibot_backend_url'
 export const ADMIN_TOKEN_KEY = 'minibot_admin_token'
@@ -9,8 +11,13 @@ export const ADMIN_TOKEN_KEY = 'minibot_admin_token'
 // the backend). Survives a refresh in the same tab; Logout clears it.
 export const ADMIN_AUTH_KEY = 'minibot_admin_authed'
 
+const DEFAULT_BACKEND_URL = (import.meta.env.VITE_BACKEND_URL || '')
+  .trim()
+  .replace(/\/+$/, '')
+
 export function getBackendUrl() {
-  return (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '')
+  const saved = (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '')
+  return saved || DEFAULT_BACKEND_URL
 }
 
 export function getAdminToken() {
