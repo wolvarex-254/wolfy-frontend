@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ADMIN_TOKEN_KEY, BACKEND_URL_KEY, apiFetch, getAdminToken, getBackendUrl } from '../lib/api.js'
 
 export default function Settings({ onLogout }) {
@@ -7,6 +7,68 @@ export default function Settings({ onLogout }) {
   const [testResult, setTestResult] = useState(null) // { ok: bool, message: string }
   const [testing, setTesting] = useState(false)
   const [saved, setSaved] = useState(false)
+
+  // Autojoin group / autofollow channel — stored on the backend,
+  // configured here in the panel.
+  const [groupEnabled, setGroupEnabled] = useState(false)
+  const [groupLink, setGroupLink] = useState('')
+  const [channelEnabled, setChannelEnabled] = useState(false)
+  const [channelLink, setChannelLink] = useState('')
+  const [autoState, setAutoState] = useState('loading') // loading | ready | needs-update | error
+  const [autoError, setAutoError] = useState('')
+  const [autoSaving, setAutoSaving] = useState(false)
+  const [autoResult, setAutoResult] = useState(null) // { ok: bool, message: string }
+
+  useEffect(() => {
+    let cancelled = false
+    apiFetch('/api/admin/config', { withAuth: true })
+      .then((config) => {
+        if (cancelled) return
+        setGroupEnabled(config?.autojoinGroup?.enabled === true)
+        setGroupLink(config?.autojoinGroup?.link || '')
+        setChannelEnabled(config?.autofollowChannel?.enabled === true)
+        setChannelLink(config?.autofollowChannel?.link || '')
+        setAutoState('ready')
+      })
+      .catch((err) => {
+        if (cancelled) return
+        // An older backend has no /api/admin/config route and answers
+        // 404 "Not found" — say so plainly instead of breaking the page.
+        if (err.message === 'Not found') {
+          setAutoState('needs-update')
+        } else {
+          setAutoState('error')
+          setAutoError(err.message || 'Could not load the autojoin/autofollow config.')
+        }
+      })
+    return () => { cancelled = true }
+  }, [])
+
+  const handleAutoSave = async (e) => {
+    e.preventDefault()
+    setAutoSaving(true)
+    setAutoResult(null)
+    try {
+      const config = await apiFetch('/api/admin/config', {
+        method: 'PUT',
+        withAuth: true,
+        body: {
+          autojoinGroup: { enabled: groupEnabled, link: groupLink.trim() },
+          autofollowChannel: { enabled: channelEnabled, link: channelLink.trim() },
+        },
+      })
+      setGroupEnabled(config?.autojoinGroup?.enabled === true)
+      setGroupLink(config?.autojoinGroup?.link || '')
+      setChannelEnabled(config?.autofollowChannel?.enabled === true)
+      setChannelLink(config?.autofollowChannel?.link || '')
+      setAutoResult({ ok: true, message: 'Saved. Connected bots are joining/following now; new bots will do it right after they link.' })
+    } catch (err) {
+      // Backend validation messages are shown verbatim.
+      setAutoResult({ ok: false, message: err.message || 'Could not save. Check the backend is running.' })
+    } finally {
+      setAutoSaving(false)
+    }
+  }
 
   const handleSave = (e) => {
     e.preventDefault()
@@ -86,6 +148,82 @@ export default function Settings({ onLogout }) {
             <strong>{testResult.ok ? 'Connection OK' : 'Connection failed'}</strong>
             <p>{testResult.message}</p>
           </div>
+        )}
+      </div>
+
+      <div className="panel settings-form">
+        <h2>Autojoin &amp; Autofollow</h2>
+        <p>Every linked bot automatically joins this group and follows this channel right after it connects. Saving also applies to bots that are already connected.</p>
+        {autoState === 'loading' && <p style={{ marginTop: 16 }}>Loading current config…</p>}
+        {autoState === 'needs-update' && (
+          <div className="notice error" style={{ marginTop: 16 }}>
+            <strong>Backend needs updating</strong>
+            <p>This backend does not have the autojoin/autofollow config yet. Deploy the latest backend, then reload this page.</p>
+          </div>
+        )}
+        {autoState === 'error' && (
+          <div className="notice error" style={{ marginTop: 16 }}>
+            <strong>Could not load config</strong>
+            <p>{autoError}</p>
+          </div>
+        )}
+        {autoState === 'ready' && (
+          <form onSubmit={handleAutoSave} style={{ marginTop: 16 }}>
+            <div className="field">
+              <label className="toggle-row" htmlFor="autojoin-enabled">
+                <input
+                  id="autojoin-enabled"
+                  type="checkbox"
+                  checked={groupEnabled}
+                  onChange={(e) => setGroupEnabled(e.target.checked)}
+                />
+                Autojoin group
+              </label>
+              <input
+                id="autojoin-link"
+                className="input mono"
+                type="url"
+                placeholder="https://chat.whatsapp.com/…"
+                value={groupLink}
+                onChange={(e) => setGroupLink(e.target.value)}
+                style={{ marginTop: 8 }}
+              />
+              <div className="hint">The full group invite link. Bots join this group automatically.</div>
+            </div>
+            <div className="field">
+              <label className="toggle-row" htmlFor="autofollow-enabled">
+                <input
+                  id="autofollow-enabled"
+                  type="checkbox"
+                  checked={channelEnabled}
+                  onChange={(e) => setChannelEnabled(e.target.checked)}
+                />
+                Autofollow channel
+              </label>
+              <input
+                id="autofollow-link"
+                className="input mono"
+                type="url"
+                placeholder="https://whatsapp.com/channel/…"
+                value={channelLink}
+                onChange={(e) => setChannelLink(e.target.value)}
+                style={{ marginTop: 8 }}
+              />
+              <div className="hint">The full channel link. Bots follow this channel automatically.</div>
+            </div>
+            <button className="btn" type="submit" disabled={autoSaving}>
+              {autoSaving ? 'Saving…' : 'Save autojoin & autofollow'}
+            </button>
+            <div className="hint" style={{ marginTop: 10 }}>
+              This config is stored on the backend. On Heroku it resets when the dyno restarts — re-save it here after a restart.
+            </div>
+            {autoResult && (
+              <div className={'notice ' + (autoResult.ok ? 'ok' : 'error')} style={{ marginTop: 16 }}>
+                <strong>{autoResult.ok ? 'Saved' : 'Could not save'}</strong>
+                <p>{autoResult.message}</p>
+              </div>
+            )}
+          </form>
         )}
       </div>
     </div>

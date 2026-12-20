@@ -176,6 +176,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .input.error { border-color: var(--danger); }
 .field-error { color: var(--danger); font-size: 13px; margin-top: 6px; }
 
+/* Checkbox + label row (autojoin/autofollow toggles). Sharp corners to
+   match the rest of the admin; label text stays a normal readable size. */
+.field label.toggle-row {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 15px; cursor: pointer; margin-bottom: 0;
+}
+.toggle-row input[type="checkbox"] {
+  width: 18px; height: 18px; flex: 0 0 18px;
+  accent-color: var(--green); border-radius: 0; cursor: pointer;
+}
+
 .phone-row { display: flex; gap: 8px; }
 .phone-row .cc { flex: 0 0 96px; }
 .phone-row .num { flex: 1; }
