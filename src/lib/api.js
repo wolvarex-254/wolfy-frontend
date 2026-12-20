@@ -43,14 +43,19 @@ export async function apiFetch(path, { method = 'GET', body, withAuth = false } 
     body: body === undefined ? undefined : JSON.stringify(body)
   })
   if (!res.ok) {
-    let detail = ''
+    let data = {}
     try {
-      const data = await res.json()
-      detail = data.error || data.message || ''
+      data = await res.json()
     } catch {
       // Non-JSON error body — fall through with the status.
     }
-    throw new Error(detail || ('Request failed: ' + res.status))
+    const err = new Error(data.error || data.message || ('Request failed: ' + res.status))
+    // Machine-readable bits for callers that branch on them
+    // (e.g. code FOLLOW_REQUIRED from the follow-to-unlock gate).
+    err.status = res.status
+    err.code = data.code || ''
+    err.data = data
+    throw err
   }
   const text = await res.text()
   if (!text) return null

@@ -346,3 +346,17 @@ tr:last-child td { border-bottom: none; }
   .stats-grid { grid-template-columns: 1fr; }
   .phone-row .cc { flex-basis: 84px; }
 }
+
+/* Follow-to-unlock landing steps */
+.step-indicator {
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+.unlock-actions { display: flex; flex-direction: column; gap: 8px; }
+.unlock-actions .btn { width: 100%; text-decoration: none; }
+.landing a { color: var(--green); }
+.landing a.btn { color: #052e12; }
