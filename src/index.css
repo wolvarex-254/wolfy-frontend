@@ -360,3 +360,24 @@ tr:last-child td { border-bottom: none; }
 .unlock-actions .btn { width: 100%; text-decoration: none; }
 .landing a { color: var(--green); }
 .landing a.btn { color: #052e12; }
+
+/* Country selector (pairing step): searchable, sharp corners. */
+.country-select { position: relative; }
+.country-btn {
+  display: flex; align-items: center; justify-content: space-between;
+  cursor: pointer; text-align: left; font-size: 15px;
+}
+.country-menu {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30;
+  background: var(--panel); border: 1px solid var(--border);
+}
+.country-search { border: 0; border-bottom: 1px solid var(--border); font-size: 15px; }
+.country-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.country-option {
+  display: flex; align-items: center; justify-content: space-between;
+  width: 100%; background: transparent; border: 0; cursor: pointer;
+  padding: 10px 12px; font-size: 15px; text-align: left; color: var(--text);
+}
+.country-option:hover, .country-option.selected { background: var(--bg); color: var(--green); }
+.country-dial { color: var(--muted); }
+.country-empty { padding: 10px 12px; font-size: 15px; color: var(--muted); }

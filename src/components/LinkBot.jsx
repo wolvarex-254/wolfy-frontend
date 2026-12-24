@@ -8,6 +8,9 @@ import {
   pairWithFailover,
 } from '../lib/api.js'
 
+import { COUNTRIES, DEFAULT_COUNTRY } from '../lib/countries.js'
+import { combinePhone } from '../lib/phone.js'
+
 const STATUS_POLL_MS = 5000
 // Unlock token from the follow-on-GitHub gate. sessionStorage so a
 // refresh mid-flow does not restart the GitHub step; the backend
@@ -15,14 +18,6 @@ const STATUS_POLL_MS = 5000
 const UNLOCK_TOKEN_KEY = 'minibot_unlock_token'
 const UNLOCK_USER_KEY = 'minibot_unlock_username'
 const UNLOCK_EXP_KEY = 'minibot_unlock_expires'
-
-function normalizePhone(digits) {
-  // digits: national number without country code, e.g. 712345678
-  let d = digits.replace(/\D/g, '')
-  if (d.startsWith('0')) d = d.slice(1)
-  if (d.startsWith('254')) d = d.slice(3)
-  return '254' + d
-}
 
 function loadStoredUnlock() {
   try {
@@ -60,6 +55,76 @@ function clearStoredUnlock() {
   }
 }
 
+// Searchable country dropdown: type to filter by country name or dial
+// code. Sharp corners, 15px text, full width on phone.
+function CountrySelect({ country, onChange, disabled }) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const wrapRef = useRef(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDoc = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [open])
+
+  const q = query.trim().toLowerCase().replace(/^\+/, '')
+  const matches = q
+    ? COUNTRIES.filter(
+        (c) => c.name.toLowerCase().includes(q) || c.dial.startsWith(q) || c.iso.toLowerCase() === q,
+      )
+    : COUNTRIES
+
+  return (
+    <div className="country-select" ref={wrapRef}>
+      <button
+        type="button"
+        className="input country-btn"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => { setOpen((o) => !o); setQuery('') }}
+      >
+        <span>{country.name} (+{country.dial})</span>
+        <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+      </button>
+      {open && (
+        <div className="country-menu">
+          <input
+            className="input country-search"
+            type="text"
+            autoFocus
+            placeholder="Search country or code, e.g. Nigeria or 234"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search country"
+          />
+          <ul className="country-list" role="listbox">
+            {matches.slice(0, 60).map((c) => (
+              <li key={c.iso}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={c.iso === country.iso}
+                  className={'country-option' + (c.iso === country.iso ? ' selected' : '')}
+                  onClick={() => { onChange(c); setOpen(false) }}
+                >
+                  <span>{c.name}</span>
+                  <span className="country-dial">+{c.dial}</span>
+                </button>
+              </li>
+            ))}
+            {matches.length === 0 && <li className="country-empty">No country matches “{query}”.</li>}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // Public landing page: link a device only. No sidebar, no admin navigation,
 // no stats or settings anywhere on this page. When the backend follow
 // gate is on, step 1 is GitHub (follow @target to unlock free access)
@@ -67,6 +132,7 @@ function clearStoredUnlock() {
 export default function LinkBot() {
   const hasBackend = getBackendPool().length > 0
   const [phone, setPhone] = useState('')
+  const [country, setCountry] = useState(DEFAULT_COUNTRY)
   const [phoneError, setPhoneError] = useState('')
   const [code, setCode] = useState('')
   const [status, setStatus] = useState('idle') // idle | loading | code | connected | error
@@ -172,12 +238,15 @@ export default function LinkBot() {
     setError('')
     setPhoneError('')
     setCopied(false)
-    const digits = phone.replace(/\D/g, '')
-    if (digits.length < 9 || digits.length > 10) {
-      setPhoneError('Enter a valid Kenyan number, e.g. 712345678.')
+    const combined = combinePhone(country, phone)
+    if (!combined.ok) {
+      setPhoneError(combined.error)
       return
     }
-    const fullPhone = normalizePhone(digits)
+    // Pasted international number may have switched the country.
+    if (combined.country.iso !== country.iso) setCountry(combined.country)
+    setPhone(combined.national)
+    const fullPhone = combined.full
     fullPhoneRef.current = fullPhone
     setStatus('loading')
     try {
@@ -216,6 +285,22 @@ export default function LinkBot() {
         ? 'Could not reach the Wolfy service. Please try again in a few minutes.'
         : (err.message || 'Something went wrong. Try again.'))
     }
+  }
+
+  const handlePhoneChange = (value) => {
+    const cleaned = value.replace(/[^\d+\s]/g, '').slice(0, 20)
+    // Pasting a full international number switches the country and
+    // leaves only the national part in the box.
+    if (cleaned.trim().startsWith('+') || cleaned.trim().startsWith('00')) {
+      const combined = combinePhone(country, cleaned)
+      if (combined.ok) {
+        setCountry(combined.country)
+        setPhone(combined.national)
+        setPhoneError('')
+        return
+      }
+    }
+    setPhone(cleaned)
   }
 
   const handleCopy = async () => {
@@ -366,24 +451,32 @@ export default function LinkBot() {
             <form onSubmit={handleSubmit} noValidate>
               <div className="field">
                 <label htmlFor="phone">WhatsApp number</label>
-                <div className="phone-row">
-                  <input className="input cc" value="+254" disabled aria-label="Country code" />
+                <CountrySelect
+                  country={country}
+                  disabled={status === 'loading'}
+                  onChange={(c) => { setCountry(c); setPhoneError('') }}
+                />
+                <div className="phone-row" style={{ marginTop: 8 }}>
+                  <input className="input cc" value={'+' + country.dial} disabled aria-label="Country code" />
                   <input
                     id="phone"
                     className={'input num' + (phoneError ? ' error' : '')}
                     type="tel"
-                    inputMode="numeric"
+                    inputMode="tel"
                     autoComplete="tel-national"
                     placeholder="712345678"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    onChange={(e) => handlePhoneChange(e.target.value)}
                     disabled={status === 'loading'}
                   />
                 </div>
                 {phoneError ? (
                   <div className="field-error">{phoneError}</div>
                 ) : (
-                  <div className="hint">Kenyan number, without the leading 0. Example: 712345678.</div>
+                  <div className="hint">
+                    {country.name} number, without the leading 0 — or paste the full
+                    international number, e.g. +{country.dial}…
+                  </div>
                 )}
               </div>
               <button className="btn block" type="submit" disabled={status === 'loading'}>
